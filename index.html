@@ -530,6 +530,9 @@ label{display:block;margin-bottom:8px;font-weight:700}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 .confetti{position:fixed;inset:0;z-index:30;overflow:hidden;pointer-events:none}
 .confetti i{position:absolute;top:-24px;border-radius:2px}
+.psheet{position:fixed;inset:0;z-index:45;display:flex;align-items:flex-end;justify-content:center;background:rgba(42,33,24,.45)}
+.psheet .panel{width:100%;max-width:480px;background:var(--card);color:var(--ink);border-radius:24px 24px 0 0;padding:20px 20px calc(24px + var(--safe-bottom, 0px));box-shadow:0 -8px 28px rgba(42,33,24,.18)}
+.psheet h3{font-size:20px;margin:0 0 14px;text-align:center}
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -604,7 +607,8 @@ label{display:block;margin-bottom:8px;font-weight:700}
     <div class="btns spaced"><button type="button" class="btn" data-photo="cover">표지 사진 바꾸기</button><button type="button" class="btn" data-photo="spine">책등 사진 바꾸기</button></div>
     <button type="button" class="btn spaced" id="toggleSpine"></button>
     <a class="btn" id="link" target="_blank" rel="noopener">예스24에서 보기</a>
-    <input type="file" id="file" accept="image/*" hidden></div>
+    <input type="file" id="file" accept="image/*" hidden>
+    <input type="file" id="fileCam" accept="image/*" capture="environment" hidden></div>
   <button type="button" class="btn" id="del">책 삭제</button>
 </section>
 </main>
@@ -615,6 +619,13 @@ label{display:block;margin-bottom:8px;font-weight:700}
 </nav>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div class="psheet" id="photoSheet" hidden role="dialog" aria-modal="true" aria-labelledby="photoTitle">
+  <div class="panel">
+    <h3 id="photoTitle">사진 바꾸기</h3>
+    <div class="btns"><button type="button" class="btn main" id="photoCam">📷 카메라로 찍기</button><button type="button" class="btn" id="photoAlb">🖼️ 앨범에서 선택</button></div>
+    <button type="button" class="btn spaced" id="photoCancel" data-back>취소</button>
+  </div>
+</div>
 <script>
 
 (function(){
@@ -889,14 +900,26 @@ $("genre").add(new Option("장르 고르기",""));
 BookKit.genres.forEach(g=>$("genre").add(new Option(g,g)));
 $("genre").onchange=e=>act(()=>BookKit.update(openId,{genre:e.target.value}),"장르를 바꿨어요");
 let photo=null;
-all("[data-photo]",n=>n.onclick=()=>{photo={id:openId,kind:n.dataset.photo,btn:n};$("file").value="";$("file").click()});
-$("file").onchange=async()=>{
-  const f=$("file").files[0],p=photo;if(!f||!p)return;
+function closePhotoSheet(){$("photoSheet").hidden=true}
+all("[data-photo]",n=>n.onclick=()=>{
+  photo={id:openId,kind:n.dataset.photo,btn:n};
+  $("photoTitle").textContent=photo.kind==="cover"?"표지 사진 바꾸기":"책등 사진 바꾸기";
+  $("photoSheet").hidden=false;
+});
+$("photoSheet").onclick=e=>{if(e.target===$("photoSheet"))closePhotoSheet()};
+$("photoCancel").onclick=closePhotoSheet;
+$("photoCam").onclick=()=>{closePhotoSheet();$("fileCam").value="";$("fileCam").click()};
+$("photoAlb").onclick=()=>{closePhotoSheet();$("file").value="";$("file").click()};
+addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("photoSheet").hidden)closePhotoSheet()});
+async function handlePhotoInput(input){
+  const f=input.files[0],p=photo;input.value="";if(!f||!p)return;
   const ok=await busy(p.btn,"바꾸는 중…",()=>BookKit.setPhoto(p.id,p.kind,f));
   if(!ok)return;
   toast(p.kind==="cover"?"표지 사진을 바꿨어요":"책등 사진을 바꿨어요");render();
   if(openId===p.id)window.scrollTo({top:0,behavior:calm?"auto":"smooth"});
-};
+}
+$("file").onchange=()=>handlePhotoInput($("file"));
+$("fileCam").onchange=()=>handlePhotoInput($("fileCam"));
 $("toggleSpine").onclick=async()=>{
   const id=openId,ok=await busy($("toggleSpine"),"바꾸는 중…",()=>BookKit.toggleSpine(id));
   render();
