@@ -374,6 +374,12 @@ if(CFG.fab)document.addEventListener('DOMContentLoaded',function(){var b=documen
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#F4EFE6">
 <title>나의 책들</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="나의 책들">
 <style>
 :root{--bg:#F4EFE6;--card:#FFFDF9;--ink:#2A2118;--sub:#6B5C4B;--line:#E3D8C5;--pt:#23714C;--on:#FFFFFF;--wood:#B38B5D;--shelf:#D6B284;--wall:#EBDFC9;
 --tab:78px;--shadow:0 1px 2px rgba(42,33,24,.05),0 10px 28px rgba(42,33,24,.08);color-scheme:light}
@@ -907,6 +913,13 @@ closeGift();
 BookKit.onChange(render);
 go("lib");
 })();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  });
+}
 </script>
 </body>
 </html>
