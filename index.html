@@ -304,12 +304,13 @@ function openAdd(q){tell('openAdd',1);if(ADD){ADD.res(ADD.last);}var A=ADD={st:'
  var ok=demoMode()||GEM.server();
  open('<div class="h"><h2>📚 책 넣기</h2><button class="x" data-a="close" aria-label="닫기">✕</button></div>'
  +(ok?'<div class="q"><input id="aq" type="search" enterkeyhint="search" autocomplete="off" placeholder="제목, 저자 또는 ISBN" aria-label="책 찾기" value="'+x(q||'')+'"><button class="m" data-a="find">찾기</button></div>':'<div class="t w">서버를 연결하면 제목만 쳐도 실제 표지와 책등이 붙어요. 지금은 직접 적어 넣을 수 있습니다.</div><div class="r"><button data-a="conn">🔗 서버 연결하러 가기</button></div>')
- +'<div class="r"><button data-a="shot">📷 표지·뒤표지 사진으로 '+(ok?'찾기':'채우기')+'</button></div><input type="file" id="af" accept="image/*" hidden>'
+ +'<div style="margin:12px 0 4px;font-size:13px;font-weight:600;color:#4b5365">표지·뒤표지 사진으로 '+(ok?'찾기':'채우기')+'</div><div class="r" style="margin-top:4px"><button data-a="cam" style="flex:1 1 0;padding:0 10px">📷 카메라로 찍기</button><button data-a="shot" style="flex:1 1 0;padding:0 10px">🖼️ 앨범에서 선택</button></div><input type="file" id="afc" accept="image/*" capture="environment" hidden><input type="file" id="af" accept="image/*" hidden>'
  +'<div class="r sg" role="group" aria-label="읽은 상태">'+[['unread','안 읽음'],['reading','읽는 중'],['done','읽음']].map(function(s){return '<button data-a="st" data-v="'+s[0]+'" class="'+(s[0]===A.st?'on':'')+'">'+s[1]+'</button>';}).join('')+'</div>'
  +'<div class="t" id="am" role="status">'+(ok?(demoMode()?'체험용 화면이라 무엇을 찾아도 가상의 책이 나옵니다.':'책을 고르면 위에서 고른 상태로 책장에 꽂힙니다.'):'제목만 있으면 표지와 책등을 그려 드려요.')+'</div><div id="al"></div>'
  +'<details id="ad"'+(ok?'':' open')+'><summary>✍️ 직접 적어 넣기</summary><label class="l" for="a1">제목</label><input id="a1"><label class="l" for="a2">저자</label><input id="a2"><label class="l" for="a3">출판사</label><input id="a3"><label class="l" for="a4">장르</label><select id="a4">'+GENRES.map(function(g){return '<option>'+x(g)+'</option>';}).join('')+'</select><label class="l" for="a5">쪽수</label><input id="a5" inputmode="numeric"><div class="r"><button class="m" data-a="mk">📚 책장에 꽂기</button></div></details>');
  onClose=function(){ADD=null;A.res(A.last);};var i=$('#aq');if(i){i.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();find();}});if(q)find();}
- $('#af').onchange=function(){var f=this.files[0];this.value='';if(f)byPhoto(f);};return p;}
+ var onPick=function(){var f=this.files[0];this.value='';if(f)byPhoto(f);};
+ $('#af').onchange=onPick;$('#afc').onchange=onPick;return p;}
 function has(i){return S.books.some(function(b){return i.demo?b.title===i.title:b.src==='y'&&((i.itemId&&''+b.itemId===''+i.itemId)||(i.isbn&&b.isbn===i.isbn));});}
 function rows(){$('#al').innerHTML=ADD.L.map(function(i,k){var h=has(i);return '<div class="fi"><img alt="" src="'+x(httpImg(i.cover)||autoCover(i))+'"><div><b>'+x(i.title)+'</b><small>'+x(i.author)+'</small><small>'+x([i.publisher,(''+(i.date||'')).slice(0,7),i.pages?i.pages+'쪽':''].filter(Boolean).join(' · '))+'</small></div><button data-a="pickb" data-k="'+k+'"'+(h?' disabled':' class="m"')+'>'+(h?'✓ 있음':'꽂기')+'</button></div>';}).join('')+(ADD.L.length?'<p style="margin-top:10px">도서 정보 제공: '+(demoMode()?'체험용 가상 자료':'예스24')+'</p>':'');}
 function find(note1){var A=ADD,q=$('#aq').value.trim();if(!q){say('찾을 책 제목을 적어 주세요.','#am');return Promise.resolve();}A.L=[];$('#al').innerHTML='';say('🔎 "'+q+'" 찾는 중…','#am');$('#aq').blur();
@@ -323,6 +324,7 @@ function fill(j){$('#a1').value=clean(j.title,80);$('#a2').value=clean(j.author,
 function addAct(a,n){var A=ADD;
  if(a==='find')find();
  else if(a==='conn'){shut();openSettings();}
+ else if(a==='cam')$('#afc').click();
  else if(a==='shot')$('#af').click();
  else if(a==='st'){A.st=n.getAttribute('data-v');[].forEach.call(root.querySelectorAll('.sg button'),function(b){b.className=b===n?'on':'';});}
  else if(a==='pickb'){var i=A.L[+n.getAttribute('data-k')];if(!i)return true;A.cover='';['#a1','#a2','#a3','#a5'].forEach(function(q){if($(q))$(q).value='';});A.last=i.demo?add({title:i.title,author:i.author,publisher:i.publisher,pages:i.pages,genre:genreOf(i.sort),status:A.st}):addYes(i,A.st);rows();say('✅ 「'+i.title+'」을(를) 꽂았어요. 이어서 더 찾거나 아래 [앱으로 돌아가기]를 누르세요.','#am');}
