@@ -1,0 +1,163 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection books (ID: {uid}_{bookId}) ->
+//     ownerId: string (required, immutable, == auth.uid, size 1..128)
+//     bookId: string (required, immutable, ^[A-Za-z0-9_-]{1,40}$)
+//     src: string (required, '' | 'y')
+//     itemId: string (required, '' or 1..12 digits)
+//     isbn: string (required, '' or 978/979 + 10 digits)
+//     spineMode: string (required, '' | 'auto')
+//     title: string (required, size <= 100)
+//     author: string (required, size <= 80)
+//     publisher: string (required, size <= 60)
+//     genre: string (required, size <= 30)
+//     pages: int (required, 0..5000)
+//     status: string (required, 'unread' | 'reading' | 'done')
+//     rating: int (required, 0..5)
+//     fin: string (required, '' or YYYY-MM-DD)
+//     at: string (required, '' or YYYY-MM-DD)
+//     review: string (required, size <= 3200)
+//     quotes: list (required, size <= 100)
+//     own: map (required, keys subset of title/author/publisher/genre/pages with bounded types)
+//     sample: bool (required)
+//     coverData: string (required, '' or jpeg/png/webp base64 data URL, size <= 220000)
+//     spineData: string (required, '' or jpeg/png/webp base64 data URL, size <= 220000)
+//     createdAt: timestamp (required, immutable)
+//     updatedAt: timestamp (required)
+// - Collection userSettings (ID: {userId}) ->
+//     ownerId: string (required, immutable, == userId == auth.uid, size 1..128)
+//     goal: int (required, 1..999)
+//     pick: string (required, size <= 40)
+//     updatedAt: timestamp (required)
+//
+// Access Matrix:
+// - books:
+//     get, list: owner only (resource.data.ownerId == request.auth.uid)
+//     create: authenticated owner (request.resource.data.ownerId == request.auth.uid, docId == uid + '_' + bookId) + isValidBook
+//     update: owner only (resource.data.ownerId == request.auth.uid) + immutable(ownerId, bookId, createdAt) + isValidBook
+//     delete: owner only (resource.data.ownerId == request.auth.uid)
+// - userSettings:
+//     get, delete: owner only (request.auth.uid == userId)
+//     list: denied
+//     create: owner only (request.auth.uid == userId && ownerId == userId) + isValidUserSettings
+//     update: owner only (request.auth.uid == userId) + immutable(ownerId) + isValidUserSettings
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidDateStr(s) {
+      return s is string && s.size() <= 10 && (s == '' || s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+
+    function isValidImageDataUrl(s) {
+      return s is string && (
+        s == '' || (
+          s.size() >= 24
+          && s.size() <= 220000
+          && (
+            s[0:23] == 'data:image/jpeg;base64,'
+            || s[0:22] == 'data:image/png;base64,'
+            || s[0:23] == 'data:image/webp;base64,'
+          )
+        )
+      );
+    }
+
+    function isValidOwn(own) {
+      return own is map
+        && own.keys().hasOnly(['title', 'author', 'publisher', 'genre', 'pages'])
+        && (!('title' in own) || (own.title is string && own.title.size() <= 100))
+        && (!('author' in own) || (own.author is string && own.author.size() <= 80))
+        && (!('publisher' in own) || (own.publisher is string && own.publisher.size() <= 60))
+        && (!('genre' in own) || (own.genre is string && own.genre.size() <= 30))
+        && (!('pages' in own) || (own.pages is int && own.pages >= 0 && own.pages <= 5000));
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll([
+          'ownerId', 'bookId', 'src', 'itemId', 'isbn', 'spineMode',
+          'title', 'author', 'publisher', 'genre', 'pages', 'status',
+          'rating', 'fin', 'at', 'review', 'quotes', 'own', 'sample',
+          'coverData', 'spineData', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'bookId', 'src', 'itemId', 'isbn', 'spineMode',
+          'title', 'author', 'publisher', 'genre', 'pages', 'status',
+          'rating', 'fin', 'at', 'review', 'quotes', 'own', 'sample',
+          'coverData', 'spineData', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.bookId is string && data.bookId.matches('^[A-Za-z0-9_-]{1,40}$')
+        && data.src is string && data.src in ['', 'y']
+        && data.itemId is string && (data.itemId == '' || data.itemId.matches('^[0-9]{1,12}$'))
+        && data.isbn is string && (data.isbn == '' || data.isbn.matches('^97[89][0-9]{10}$'))
+        && data.spineMode is string && data.spineMode in ['', 'auto']
+        && data.title is string && data.title.size() <= 100
+        && data.author is string && data.author.size() <= 80
+        && data.publisher is string && data.publisher.size() <= 60
+        && data.genre is string && data.genre.size() <= 30
+        && data.pages is int && data.pages >= 0 && data.pages <= 5000
+        && data.status is string && data.status in ['unread', 'reading', 'done']
+        && data.rating is int && data.rating >= 0 && data.rating <= 5
+        && isValidDateStr(data.fin)
+        && isValidDateStr(data.at)
+        && data.review is string && data.review.size() <= 3200
+        && data.quotes is list && data.quotes.size() <= 100
+        && isValidOwn(data.own)
+        && data.sample is bool
+        && isValidImageDataUrl(data.coverData)
+        && isValidImageDataUrl(data.spineData)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll(['ownerId', 'goal', 'pick', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'goal', 'pick', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.goal is int && data.goal >= 1 && data.goal <= 999
+        && data.pick is string && data.pick.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    match /books/{docId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && docId == request.auth.uid + '_' + request.resource.data.bookId
+        && isValidBook(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'bookId', 'createdAt'])
+        && isValidBook(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /userSettings/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidUserSettings(request.resource.data);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidUserSettings(request.resource.data);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

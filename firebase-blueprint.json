@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "Book": {
+      "title": "Book",
+      "description": "A personal book entry stored in the user's cloud bookshelf, including reading status, notes, quotes, and optional resized cover/spine image data URLs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the book owner (immutable).",
+          "maxLength": 128
+        },
+        "bookId": {
+          "type": "string",
+          "description": "Client-assigned BookKit book identifier (immutable).",
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "src": {
+          "type": "string",
+          "description": "Source marker ('y' for Yes24-linked book, '' for custom book).",
+          "enum": ["", "y"]
+        },
+        "itemId": {
+          "type": "string",
+          "description": "Optional Yes24 numeric item ID.",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{1,12}$"
+        },
+        "isbn": {
+          "type": "string",
+          "description": "Optional 13-digit ISBN.",
+          "maxLength": 20,
+          "pattern": "^$|^97[89][0-9]{10}$"
+        },
+        "spineMode": {
+          "type": "string",
+          "description": "Preferred spine display mode ('' or 'auto').",
+          "enum": ["", "auto"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Book title.",
+          "maxLength": 100
+        },
+        "author": {
+          "type": "string",
+          "description": "Book author.",
+          "maxLength": 80
+        },
+        "publisher": {
+          "type": "string",
+          "description": "Book publisher.",
+          "maxLength": 60
+        },
+        "genre": {
+          "type": "string",
+          "description": "Book genre label.",
+          "maxLength": 30
+        },
+        "pages": {
+          "type": "integer",
+          "description": "Page count (0..5000)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Reading status.",
+          "enum": ["unread", "reading", "done"]
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating (0..5)."
+        },
+        "fin": {
+          "type": "string",
+          "description": "Finished reading date in YYYY-MM-DD format or empty string.",
+          "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "at": {
+          "type": "string",
+          "description": "Added date in YYYY-MM-DD format or empty string.",
+          "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "review": {
+          "type": "string",
+          "description": "Personal reading review.",
+          "maxLength": 3200
+        },
+        "quotes": {
+          "type": "array",
+          "description": "Saved memorable quotes (max 100 items).",
+          "items": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "own": {
+          "type": "object",
+          "description": "Optional user metadata overrides for Yes24-linked books (title, author, publisher, genre, pages)."
+        },
+        "sample": {
+          "type": "boolean",
+          "description": "Whether the entry came from the sample library."
+        },
+        "coverData": {
+          "type": "string",
+          "description": "Optional resized JPEG/PNG/WebP data URL for custom cover photo (<= 220000 chars).",
+          "maxLength": 220000
+        },
+        "spineData": {
+          "type": "string",
+          "description": "Optional resized JPEG/PNG/WebP data URL for custom spine photo (<= 220000 chars).",
+          "maxLength": 220000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "bookId",
+        "src",
+        "itemId",
+        "isbn",
+        "spineMode",
+        "title",
+        "author",
+        "publisher",
+        "genre",
+        "pages",
+        "status",
+        "rating",
+        "fin",
+        "at",
+        "review",
+        "quotes",
+        "own",
+        "sample",
+        "coverData",
+        "spineData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user bookshelf preferences (yearly reading goal and challenge pick state).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID (immutable).",
+          "maxLength": 128
+        },
+        "goal": {
+          "type": "integer",
+          "description": "Annual reading goal (1..999)."
+        },
+        "pick": {
+          "type": "string",
+          "description": "Last picked unread book ID for the reading challenge.",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when last updated."
+        }
+      },
+      "required": ["ownerId", "goal", "pick", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/books/{docId}": {
+      "schema": "Book",
+      "description": "Per-user books queried by ownerId == auth.uid"
+    },
+    "/userSettings/{userId}": {
+      "schema": "UserSettings",
+      "description": "Per-user reading goal and challenge state keyed by auth.uid"
+    }
+  }
+}

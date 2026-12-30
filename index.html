@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko">
-<head><meta charset="utf-8"><script>window.BOOK_CONFIG={"name":"나의 책들","accent":"#2B2F32","on":"#FFFFFF","spines":["#C2433B","#D9A24A","#4A4F53","#D6C7B2","#B8563A","#3A5A4D","#6E665E","#C97A40"],"genres":["IT·AI"],"goal":5,"sample":true,"card":{"bg":"#1F2224","text":"#F2EFE9","sub":"#999FA4","accent":"#D9A44E"},"fab":false,"server":"https://crfhgusiucxpnfgqkrhp.supabase.co/functions/v1/my-books","padTop":false,"addfab":false};</script><script>/* 책장 엔진 BookKit v2 — 저장·서점 검색·표지 읽기·통계·추천·백업·설정 창. 화면(디자인)은 이 코드 밖에서 자유롭게 만듭니다. */
+<head><meta charset="utf-8"><script>window.BOOK_CONFIG={"name":"나의 책들","accent":"#2B2F32","on":"#FFFFFF","spines":["#C2433B","#D9A24A","#4A4F53","#D6C7B2","#B8563A","#3A5A4D","#6E665E","#C97A40"],"genres":["IT·AI"],"goal":5,"sample":false,"card":{"bg":"#1F2224","text":"#F2EFE9","sub":"#999FA4","accent":"#D9A44E"},"fab":false,"server":"https://crfhgusiucxpnfgqkrhp.supabase.co/functions/v1/my-books","padTop":false,"addfab":false};</script><script>/* 책장 엔진 BookKit v2 — 저장·서점 검색·표지 읽기·통계·추천·백업·설정 창. 화면(디자인)은 이 코드 밖에서 자유롭게 만듭니다. */
 (function(){
 var CFG=window.BOOK_CONFIG||{};
 /* 공통 AI 연결 모듈 (2부 사주 · 3부 서재 공용)
@@ -150,14 +150,41 @@ function refresh(force){if(CFG.preview||busyInfo||!GEM.server())return;var L=S.b
   GEM.post('items',{ids:ids}).then(function(d){infoErr='';ids.forEach(function(k){var i=d.items&&d.items[k];if(i)INFO[k]={t:Date.now(),i:i};});keepInfo();S.books.forEach(hydrate);emit();go();}).catch(function(e){busyInfo=false;infoErr=(e&&e.message)||'';});})();}
 function checkSpine(u){if(!u||u in SPK)return;SPK[u]=0;var m=new Image();m.onload=function(){var r=m.naturalWidth/m.naturalHeight;if(m.naturalHeight>=80&&r>.02&&r<.42){SPK[u]=r;emit();}};m.src=u;}
 document.addEventListener('error',function(e){var m=e.target;if(!m||m.tagName!=='IMG'||m.getAttribute('data-alt'))return;var u=m.getAttribute('src');if(!httpImg(u))return;var b=S.books.filter(function(z){var i=yi(z);return i&&(i.cover===u||i.side===u);})[0];m.setAttribute('data-alt',1);if(b)m.src=yi(b).side===u?autoSpine(b):autoCover(b);},true);
+var mutSubs=[],syncMuted=false,dbReady=null;
+function notifyMutate(reason){if(syncMuted||CFG.preview)return;mutSubs.forEach(function(f){try{f(reason);}catch(e){}});}
 function persist(){if(CFG.preview)return;try{localStorage.setItem(KEY,JSON.stringify({v:2,goal:S.goal,pick:S.pick,books:S.books.map(bare)}));}catch(e){note('저장 공간이 부족해요. ⚙️에서 백업한 뒤 정리해 주세요.');}}
 function emit(){clearTimeout(timer);timer=setTimeout(function(){subs.forEach(function(f){f();});},0);}
-function changed(){persist();emit();}
+function changed(){persist();emit();notifyMutate('state');}
 /* ── 사진 보관함(IndexedDB) ── */
-function dbOpen(){return new Promise(function(res){if(CFG.preview)return res();try{var q=indexedDB.open('bookkit'+(CFG.ns||''),1);q.onupgradeneeded=function(){q.result.createObjectStore('img');};
+function dbOpen(){return dbReady=new Promise(function(res){if(CFG.preview)return res();try{var q=indexedDB.open('bookkit'+(CFG.ns||''),1);q.onupgradeneeded=function(){q.result.createObjectStore('img');};
  q.onsuccess=function(){DB=q.result;var c=DB.transaction('img').objectStore('img').openCursor(),n=0;c.onsuccess=function(){var r=c.result;if(r){if(!(r.key in IMG)){IMG[r.key]=r.value;n++;}r.continue();}else{if(n)emit();res();}};c.onerror=function(){res();};};q.onerror=function(){res();};}catch(e){res();}});}
-function imgPut(k,v){if(!/^data:image\//.test(v||''))return;IMG[k]=v;if(DB)try{DB.transaction('img','readwrite').objectStore('img').put(v,k);}catch(e){}}
-function imgDel(k){delete IMG[k];if(DB)try{DB.transaction('img','readwrite').objectStore('img').delete(k);}catch(e){}}
+function imgPut(k,v){if(!/^data:image\//.test(v||''))return;IMG[k]=v;if(DB)try{DB.transaction('img','readwrite').objectStore('img').put(v,k);}catch(e){}notifyMutate('img');}
+function imgDel(k){delete IMG[k];if(DB)try{DB.transaction('img','readwrite').objectStore('img').delete(k);}catch(e){}notifyMutate('img');}
+function exportRaw(){return {goal:S.goal||5,pick:S.pick||'',books:S.books.map(bare),images:Object.assign({},IMG)};}
+function applyCloud(data){
+ if(!data)return;syncMuted=true;
+ try{
+  if(+data.goal>0)S.goal=Math.min(999,Math.round(+data.goal));
+  if(typeof data.pick==='string')S.pick=data.pick.slice(0,40);
+  if(Array.isArray(data.books)){
+   var next=[];
+   data.books.forEach(function(o){
+    if(!o||!/^[\w-]{1,40}$/.test(o.id||''))return;
+    var y=o.src==='y'&&(/^\d{1,12}$/.test(o.itemId||'')||/^97[89]\d{10}$/.test(o.isbn||''));
+    var b={id:o.id,title:clean(o.title,100),author:clean(o.author,80),publisher:clean(o.publisher,60),genre:clean(o.genre,30)||'기타',pages:Math.max(0,Math.min(5000,parseInt(o.pages,10)||0)),status:stat(o.status),rating:Math.max(0,Math.min(5,Math.round(+o.rating||0))),fin:/^\d{4}-\d\d-\d\d$/.test(o.fin||'')?o.fin:'',review:clean(o.review,3200),quotes:Array.isArray(o.quotes)?o.quotes.slice(0,100).map(function(q){return clean(q,500);}).filter(Boolean):[],at:/^\d{4}-\d\d-\d\d$/.test(o.at||'')?o.at:today()};
+    if(y){b.src='y';b.itemId=/^\d{1,12}$/.test(o.itemId||'')?''+o.itemId:'';b.isbn=/^97[89]\d{10}$/.test(o.isbn||'')?o.isbn:'';b.own={};if(o.spineMode==='auto')b.spineMode='auto';var w=o.own||{};FLD.forEach(function(k){if(k in w)b.own[k]=k==='pages'?Math.max(0,Math.min(5000,parseInt(w[k],10)||0)):clean(w[k],80);});hydrate(b);}
+    if(o.sample)b.sample=1;
+    next.push(b);
+   });
+   S.books=next;
+  }
+  if(data.images&&typeof data.images==='object'){
+   Object.keys(IMG).forEach(function(k){if(!(k in data.images)){delete IMG[k];if(DB)try{DB.transaction('img','readwrite').objectStore('img').delete(k);}catch(e){}}});
+   Object.keys(data.images).forEach(function(k){var v=data.images[k];if(/^data:image\/(jpeg|png|webp);base64,/.test(v||'')){IMG[k]=v;if(DB)try{DB.transaction('img','readwrite').objectStore('img').put(v,k);}catch(e){}}});
+  }
+  persist();refresh();emit();
+ }finally{syncMuted=false;}
+}
 /* ── 자동 표지·책등 ── */
 function hash(s){var h=7;s=''+s;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h;}
 function x(s){return (''+s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -366,7 +393,7 @@ var FT=null;function foot(){if(!document.body)return;var on=S.books.some(functio
  if(FT){FT.lastChild.textContent=infoErr?' · 새 정보를 못 불러왔어요':'';if(on&&FT.parentNode!==document.body)document.body.appendChild(FT);else if(!on&&FT.parentNode)FT.remove();}}
 subs.push(foot);document.addEventListener('DOMContentLoaded',foot);
 function spineMode(id){var b=raw(id);if(b){if(b.spineMode==='auto')delete b.spineMode;else b.spineMode='auto';changed();}return view(b);}
-var API={version:2,search:search,openAdd:openAdd,toggleSpine:spineMode,genres:GENRES.slice(),list:list,get:function(id){return view(raw(id));},add:add,update:update,remove:remove,addQuote:addQuote,readCover:readCover,setPhoto:setPhoto,polish:polish,stats:stats,pick:pick,onChange:function(f){if(typeof f==='function'&&subs.indexOf(f)<0){subs.push(f);setTimeout(f,0);}},openSettings:openSettings,loadSample:loadSample,saveCard:saveCard,hasKey:function(){return GEM.ready();}};
+var API={version:2,search:search,openAdd:openAdd,toggleSpine:spineMode,genres:GENRES.slice(),list:list,get:function(id){return view(raw(id));},add:add,update:update,remove:remove,addQuote:addQuote,readCover:readCover,setPhoto:setPhoto,polish:polish,stats:stats,pick:pick,onChange:function(f){if(typeof f==='function'&&subs.indexOf(f)<0){subs.push(f);setTimeout(f,0);}},openSettings:openSettings,loadSample:loadSample,saveCard:saveCard,hasKey:function(){return GEM.ready();},_exportRaw:exportRaw,_applyCloud:applyCloud,_onMutate:function(f){if(typeof f==='function'&&mutSubs.indexOf(f)<0)mutSubs.push(f);},_readyDB:function(){return dbReady||Promise.resolve();}};
 Object.defineProperty(window,'BookKit',{get:function(){return API;},set:function(){},configurable:false,enumerable:true});
 if(CFG.addfab)document.addEventListener('DOMContentLoaded',function(){var b=document.createElement('button');b.textContent='＋';b.setAttribute('aria-label','책 넣기');b.style.cssText='position:fixed;right:14px;bottom:calc(92px + var(--safe-bottom,0px));z-index:99998;width:56px;height:56px;border-radius:50%;border:0;font-size:28px;background:'+(CFG.accent||'#3D4C8F')+';color:'+(CFG.on||'#fff')+';box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer';b.onclick=function(){openAdd();};document.body.appendChild(b);});
 if(CFG.fab)document.addEventListener('DOMContentLoaded',function(){var b=document.createElement('button');b.textContent='⚙️';b.setAttribute('aria-label','설정');b.style.cssText='position:fixed;right:14px;top:calc(var(--safe-top) + 14px);z-index:99999;width:48px;height:48px;border-radius:50%;border:0;font-size:22px;background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.25);cursor:pointer';b.onclick=openSettings;document.body.appendChild(b);});
@@ -563,6 +590,17 @@ label{display:block;margin-bottom:8px;font-size:15px;font-weight:700;color:var(-
 .psheet{position:fixed;inset:0;z-index:45;display:flex;align-items:flex-end;justify-content:center;background:rgba(12,14,16,.68);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 .psheet .panel{width:100%;max-width:480px;background:var(--card);color:var(--ink);border-top:1px solid var(--line-strong);border-radius:18px 18px 0 0;padding:20px 18px calc(24px + var(--safe-bottom, 0px));box-shadow:0 -12px 32px rgba(0,0,0,.5)}
 .psheet h3{font-size:18px;font-weight:800;margin:0 0 14px;text-align:center;letter-spacing:-.02em}
+/* 클라우드 동기화 상태 바 */
+.cloud-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:13px;line-height:1.35}
+.cloud-bar.warn{border-color:rgba(223,173,88,.45);background:linear-gradient(90deg,rgba(223,173,88,.11),var(--card))}
+.cloud-info{display:flex;align-items:center;gap:8px;min-width:0;flex:1;color:var(--sub);font-weight:600}
+.cloud-info span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cloud-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#7A8288}
+.cloud-bar.on .cloud-dot{background:#52B788;box-shadow:0 0 8px rgba(82,183,136,.55)}
+.cloud-bar.syncing .cloud-dot{background:var(--pt)}
+.cloud-btn{flex:none;min-height:34px;padding:0 12px;border:1px solid var(--line-strong);border-radius:7px;background:var(--card-hi);color:var(--ink);font-size:13px;font-weight:700;white-space:nowrap}
+.cloud-btn.main{border-color:transparent;background:linear-gradient(180deg,var(--shelf-hi) 0%,var(--pt) 22%,#C8933C 100%);color:var(--on);font-weight:800}
+.cloud-ext{display:block;margin-top:6px;color:var(--pt);font-size:13px;font-weight:700;text-decoration:underline}
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -575,6 +613,10 @@ label{display:block;margin-bottom:8px;font-size:15px;font-weight:700;color:var(-
   <button type="button" class="gear" id="gear" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </header>
 <main>
+<div class="cloud-bar" id="cloudBar">
+  <div class="cloud-info"><i class="cloud-dot"></i><div><span id="cloudText">클라우드 연결 확인 중…</span><a class="cloud-ext" id="cloudExt" target="_blank" rel="noopener noreferrer" hidden>브라우저에서 열어 로그인하기</a></div></div>
+  <button type="button" class="cloud-btn main" id="cloudBtn" hidden>Google 로그인</button>
+</div>
 <section id="v-lib" aria-label="소장 도서">
   <div class="search"><input class="field" id="q" type="search" placeholder="내 책장에서 찾기" aria-label="내 책장에서 찾기" autocomplete="off" enterkeyhint="search"><button type="button" id="qClear" hidden>지우기</button></div>
   <div class="tiles" id="tiles">
@@ -983,6 +1025,535 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   });
 }
+</script>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged
+} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
+import {
+  getFirestore,
+  collection,
+  doc,
+  query,
+  where,
+  getDocs,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  serverTimestamp
+} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+
+const OperationType = {
+  CREATE: 'create',
+  UPDATE: 'update',
+  DELETE: 'delete',
+  LIST: 'list',
+  GET: 'get',
+  WRITE: 'write'
+};
+
+const FALLBACK_CONFIG = {
+  apiKey: 'AIzaSyCefttlS18i-hjDEJfns4febdTIKgd7Z_k',
+  appId: '1:863188620738:web:2515c6e36ee1d136ee325b',
+  authDomain: 'elaborate-coast-8tpdm.firebaseapp.com',
+  messagingSenderId: '863188620738',
+  projectId: 'elaborate-coast-8tpdm',
+  storageBucket: 'elaborate-coast-8tpdm.firebasestorage.app',
+  firestoreDatabaseId: 'my-books-db'
+};
+
+const bar = document.getElementById('cloudBar');
+const textEl = document.getElementById('cloudText');
+const btnEl = document.getElementById('cloudBtn');
+const extEl = document.getElementById('cloudExt');
+
+function setBar(state, message, btnLabel, isPrimary, showExt) {
+  bar.className = 'cloud-bar' + (state ? ' ' + state : '');
+  textEl.textContent = message;
+  if (btnLabel) {
+    btnEl.hidden = false;
+    btnEl.textContent = btnLabel;
+    btnEl.className = 'cloud-btn' + (isPrimary ? ' main' : '');
+  } else {
+    btnEl.hidden = true;
+  }
+  if (showExt) {
+    const u = new URL(window.location.href);
+    if (u.hostname === '127.0.0.1') u.hostname = 'localhost';
+    extEl.href = u.toString();
+    extEl.hidden = false;
+  } else {
+    extEl.hidden = true;
+  }
+}
+
+async function loadFirebaseConfig() {
+  try {
+    const res = await fetch('./firebase-applet-config.json', { cache: 'no-cache' });
+    if (res.ok) {
+      const cfg = await res.json();
+      if (cfg && cfg.projectId && cfg.apiKey) return cfg;
+    }
+  } catch (e) {}
+  return FALLBACK_CONFIG;
+}
+
+const firebaseConfig = await loadFirebaseConfig();
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || 'my-books-db');
+const auth = getAuth(app);
+
+function handleFirestoreError(error, operationType, path) {
+  const u = auth.currentUser;
+  const errInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
+    authInfo: {
+      userId: u ? u.uid : null,
+      email: u ? u.email : null,
+      emailVerified: u ? u.emailVerified : null,
+      isAnonymous: u ? u.isAnonymous : null,
+      tenantId: u ? u.tenantId : null,
+      providerInfo: u && u.providerData
+        ? u.providerData.map((p) => ({ providerId: p.providerId, email: p.email }))
+        : []
+    }
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+function isValidImageUrl(s) {
+  return typeof s === 'string' && s.length >= 24 && s.length <= 220000 && (
+    s.startsWith('data:image/jpeg;base64,') ||
+    s.startsWith('data:image/png;base64,') ||
+    s.startsWith('data:image/webp;base64,')
+  );
+}
+
+function compressDataUrl(url, maxLen = 215000) {
+  if (!url || typeof url !== 'string') return Promise.resolve('');
+  if (url.length <= maxLen && isValidImageUrl(url)) return Promise.resolve(url);
+  if (!url.startsWith('data:image/')) return Promise.resolve('');
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => {
+      const tries = [[380, 0.72], [300, 0.65], [220, 0.58]];
+      for (const [maxSide, q] of tries) {
+        const s = Math.min(1, maxSide / Math.max(im.width || 1, im.height || 1));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.width * s));
+        c.height = Math.max(1, Math.round(im.height * s));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        const out = c.toDataURL('image/jpeg', q);
+        if (out.length <= maxLen) {
+          resolve(out);
+          return;
+        }
+      }
+      resolve('');
+    };
+    im.onerror = () => resolve('');
+    im.src = url;
+  });
+}
+
+function cleanStr(v, max) {
+  return String(v == null ? '' : v).replace(/[<>]/g, '').trim().slice(0, max);
+}
+
+function cleanDate(v) {
+  const s = String(v || '').trim();
+  return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s) ? s : '';
+}
+
+function sanitizeOwn(own) {
+  const out = {};
+  if (!own || typeof own !== 'object') return out;
+  if ('title' in own) out.title = cleanStr(own.title, 100);
+  if ('author' in own) out.author = cleanStr(own.author, 80);
+  if ('publisher' in own) out.publisher = cleanStr(own.publisher, 60);
+  if ('genre' in own) out.genre = cleanStr(own.genre, 30);
+  if ('pages' in own) out.pages = Math.max(0, Math.min(5000, Math.round(Number(own.pages) || 0)));
+  return out;
+}
+
+function sanitizeBookId(id) {
+  const s = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+  return s || ('b' + Date.now().toString(36));
+}
+
+async function buildBookFields(b, images) {
+  const id = sanitizeBookId(b.id);
+  const coverRaw = (images && images['c_' + b.id]) || '';
+  const spineRaw = (images && images['s_' + b.id]) || '';
+  const [coverData, spineData] = await Promise.all([
+    compressDataUrl(coverRaw),
+    compressDataUrl(spineRaw)
+  ]);
+  const src = b.src === 'y' ? 'y' : '';
+  const itemId = /^[0-9]{1,12}$/.test(String(b.itemId || '')) ? String(b.itemId) : '';
+  const isbn = /^97[89][0-9]{10}$/.test(String(b.isbn || '')) ? String(b.isbn) : '';
+  const status = ['unread', 'reading', 'done'].includes(b.status) ? b.status : 'unread';
+  const quotes = Array.isArray(b.quotes)
+    ? b.quotes.slice(0, 100).map((q) => cleanStr(q, 500)).filter(Boolean)
+    : [];
+  return {
+    id,
+    fields: {
+      src,
+      itemId,
+      isbn,
+      spineMode: b.spineMode === 'auto' ? 'auto' : '',
+      title: cleanStr(b.title, 100),
+      author: cleanStr(b.author, 80),
+      publisher: cleanStr(b.publisher, 60),
+      genre: cleanStr(b.genre, 30) || '기타',
+      pages: Math.max(0, Math.min(5000, Math.round(Number(b.pages) || 0))),
+      status,
+      rating: Math.max(0, Math.min(5, Math.round(Number(b.rating) || 0))),
+      fin: cleanDate(b.fin),
+      at: cleanDate(b.at),
+      review: cleanStr(b.review, 3200),
+      quotes,
+      own: sanitizeOwn(b.own),
+      sample: !!b.sample,
+      coverData,
+      spineData
+    }
+  };
+}
+
+function bookSignature(f) {
+  return JSON.stringify([
+    f.src, f.itemId, f.isbn, f.spineMode, f.title, f.author, f.publisher,
+    f.genre, f.pages, f.status, f.rating, f.fin, f.at, f.review,
+    f.quotes, f.own, f.sample, f.coverData, f.spineData
+  ]);
+}
+
+function cloudDocToBookKit(d) {
+  const b = {
+    id: d.bookId,
+    src: d.src || '',
+    itemId: d.itemId || '',
+    isbn: d.isbn || '',
+    spineMode: d.spineMode || '',
+    title: d.title || '',
+    author: d.author || '',
+    publisher: d.publisher || '',
+    genre: d.genre || '기타',
+    pages: Number(d.pages) || 0,
+    status: d.status || 'unread',
+    rating: Number(d.rating) || 0,
+    fin: d.fin || '',
+    at: d.at || '',
+    review: d.review || '',
+    quotes: Array.isArray(d.quotes) ? d.quotes : [],
+    own: d.own || {},
+    sample: !!d.sample
+  };
+  return b;
+}
+
+let activeUser = null;
+let unsubBooks = null;
+let unsubSettings = null;
+let cloudBooks = new Map();
+let cloudSettingsExists = false;
+let cloudSettingsSig = '';
+let syncTimer = 0;
+let syncing = false;
+let syncQueued = false;
+
+function stopListeners() {
+  if (unsubBooks) { unsubBooks(); unsubBooks = null; }
+  if (unsubSettings) { unsubSettings(); unsubSettings = null; }
+  cloudBooks.clear();
+  cloudSettingsExists = false;
+  cloudSettingsSig = '';
+}
+
+function applySnapshotToLocal(booksMap, settingsObj) {
+  const entries = Array.from(booksMap.values()).sort((a, b) => {
+    const ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+    const tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+    if (ta !== tb) return ta - tb;
+    return String(a.at || '').localeCompare(String(b.at || '')) || String(a.bookId).localeCompare(String(b.bookId));
+  });
+  const books = entries.map(cloudDocToBookKit);
+  const images = {};
+  entries.forEach((d) => {
+    if (d.coverData) images['c_' + d.bookId] = d.coverData;
+    if (d.spineData) images['s_' + d.bookId] = d.spineData;
+  });
+  const payload = { books, images };
+  if (settingsObj) {
+    if (settingsObj.goal > 0) payload.goal = settingsObj.goal;
+    if (typeof settingsObj.pick === 'string') payload.pick = settingsObj.pick;
+  }
+  window.BookKit._applyCloud(payload);
+}
+
+async function pushLocalChanges() {
+  if (!activeUser) return;
+  if (syncing) { syncQueued = true; return; }
+  syncing = true;
+  const uid = activeUser.uid;
+  const label = activeUser.email || activeUser.displayName || 'Google 계정';
+  setBar('syncing', '클라우드 동기화 중… · ' + label, '로그아웃', false, false);
+  try {
+    const raw = window.BookKit._exportRaw();
+    const seen = new Set();
+    for (const b of raw.books) {
+      const { id, fields } = await buildBookFields(b, raw.images);
+      seen.add(id);
+      const sig = bookSignature(fields);
+      const prev = cloudBooks.get(id);
+      const docId = `${uid}_${id}`;
+      const ref = doc(db, 'books', docId);
+      if (!prev) {
+        const createData = Object.assign({ ownerId: uid, bookId: id, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }, fields);
+        try {
+          await setDoc(ref, createData);
+          cloudBooks.set(id, Object.assign({ ownerId: uid, bookId: id, _sig: sig }, fields));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, 'books/' + docId);
+        }
+      } else if (prev._sig !== sig) {
+        const updateData = Object.assign({ updatedAt: serverTimestamp() }, fields);
+        try {
+          await updateDoc(ref, updateData);
+          cloudBooks.set(id, Object.assign({}, prev, fields, { _sig: sig }));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, 'books/' + docId);
+        }
+      }
+    }
+    for (const [id] of Array.from(cloudBooks.entries())) {
+      if (!seen.has(id)) {
+        const docId = `${uid}_${id}`;
+        try {
+          await deleteDoc(doc(db, 'books', docId));
+          cloudBooks.delete(id);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, 'books/' + docId);
+        }
+      }
+    }
+    const goal = Math.max(1, Math.min(999, Math.round(Number(raw.goal) || 5)));
+    const pick = cleanStr(raw.pick, 40);
+    const sSig = JSON.stringify([goal, pick]);
+    if (!cloudSettingsExists || cloudSettingsSig !== sSig) {
+      const sRef = doc(db, 'userSettings', uid);
+      try {
+        if (!cloudSettingsExists) {
+          await setDoc(sRef, { ownerId: uid, goal, pick, updatedAt: serverTimestamp() });
+          cloudSettingsExists = true;
+        } else {
+          await updateDoc(sRef, { goal, pick, updatedAt: serverTimestamp() });
+        }
+        cloudSettingsSig = sSig;
+      } catch (err) {
+        handleFirestoreError(err, cloudSettingsExists ? OperationType.UPDATE : OperationType.CREATE, 'userSettings/' + uid);
+      }
+    }
+    if (activeUser && activeUser.uid === uid) {
+      setBar('on', '클라우드 동기화됨 · ' + label, '로그아웃', false, false);
+    }
+  } catch (err) {
+    if (activeUser && activeUser.uid === uid) {
+      setBar('warn', '동기화 오류 · 잠시 후 다시 시도해 주세요', '로그아웃', false, false);
+    }
+  } finally {
+    syncing = false;
+    if (syncQueued) {
+      syncQueued = false;
+      schedulePush();
+    }
+  }
+}
+
+function schedulePush() {
+  if (!activeUser) {
+    setBar('warn', '기기 임시 저장 중 · 로그인하면 안전하게 보관돼요', 'Google 로그인', true, window.self !== window.top);
+    return;
+  }
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushLocalChanges, 280);
+}
+
+window.BookKit._onMutate(schedulePush);
+
+async function startCloudSession(user) {
+  stopListeners();
+  activeUser = user;
+  const uid = user.uid;
+  const label = user.email || user.displayName || 'Google 계정';
+  setBar('syncing', '클라우드 서재 불러오는 중…', '로그아웃', false, false);
+
+  await window.BookKit._readyDB();
+  const localBefore = window.BookKit._exportRaw();
+
+  const booksQ = query(collection(db, 'books'), where('ownerId', '==', uid));
+  const settingsRef = doc(db, 'userSettings', uid);
+
+  let booksSnap, settingsSnap;
+  try {
+    [booksSnap, settingsSnap] = await Promise.all([getDocs(booksQ), getDoc(settingsRef)]);
+  } catch (err) {
+    if (String(err && err.message || '').includes('the client is offline')) {
+      setBar('warn', '오프라인 상태 · 연결되면 자동 동기화됩니다', '로그아웃', false, false);
+      return;
+    }
+    handleFirestoreError(err, OperationType.LIST, 'books');
+  }
+
+  if (activeUser !== user) return;
+
+  cloudBooks.clear();
+  booksSnap.forEach((ds) => {
+    const d = ds.data();
+    if (d && d.bookId) {
+      d._sig = bookSignature(d);
+      cloudBooks.set(d.bookId, d);
+    }
+  });
+
+  let settingsObj = null;
+  if (settingsSnap.exists()) {
+    cloudSettingsExists = true;
+    settingsObj = settingsSnap.data();
+    cloudSettingsSig = JSON.stringify([settingsObj.goal, settingsObj.pick || '']);
+  } else {
+    cloudSettingsExists = false;
+    const goal = Math.max(1, Math.min(999, Math.round(Number(localBefore.goal) || 5)));
+    const pick = cleanStr(localBefore.pick, 40);
+    try {
+      await setDoc(settingsRef, { ownerId: uid, goal, pick, updatedAt: serverTimestamp() });
+      cloudSettingsExists = true;
+      cloudSettingsSig = JSON.stringify([goal, pick]);
+      settingsObj = { goal, pick };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'userSettings/' + uid);
+    }
+  }
+
+  // Merge any local non-sample books that are not yet in cloud
+  const localOnly = (localBefore.books || []).filter((b) => !b.sample && b.id && !cloudBooks.has(sanitizeBookId(b.id)));
+  for (const b of localOnly) {
+    const { id, fields } = await buildBookFields(b, localBefore.images);
+    const docId = `${uid}_${id}`;
+    const ref = doc(db, 'books', docId);
+    const createData = Object.assign({ ownerId: uid, bookId: id, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }, fields);
+    try {
+      await setDoc(ref, createData);
+      cloudBooks.set(id, Object.assign({ ownerId: uid, bookId: id, _sig: bookSignature(fields) }, fields));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'books/' + docId);
+    }
+  }
+
+  applySnapshotToLocal(cloudBooks, settingsObj);
+  setBar('on', '클라우드 동기화됨 · ' + label, '로그아웃', false, false);
+
+  unsubBooks = onSnapshot(
+    booksQ,
+    (snap) => {
+      if (syncing) return;
+      const nextMap = new Map();
+      snap.forEach((ds) => {
+        const d = ds.data();
+        if (d && d.bookId) {
+          d._sig = bookSignature(d);
+          nextMap.set(d.bookId, d);
+        }
+      });
+      cloudBooks = nextMap;
+      applySnapshotToLocal(cloudBooks, null);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'books')
+  );
+
+  unsubSettings = onSnapshot(
+    settingsRef,
+    (ds) => {
+      if (syncing || !ds.exists()) return;
+      const d = ds.data();
+      cloudSettingsExists = true;
+      cloudSettingsSig = JSON.stringify([d.goal, d.pick || '']);
+      window.BookKit._applyCloud({ goal: d.goal, pick: d.pick || '' });
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, 'userSettings/' + uid)
+  );
+}
+
+async function doSignIn() {
+  const u = new URL(window.location.href);
+  if (u.hostname === '127.0.0.1') {
+    u.hostname = 'localhost';
+    window.location.replace(u.toString());
+    return;
+  }
+  btnEl.disabled = true;
+  try {
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch (err) {
+    const code = err && err.code ? err.code : '';
+    const needExternal =
+      window.self !== window.top ||
+      code === 'auth/popup-blocked' ||
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/unauthorized-domain';
+    setBar(
+      'warn',
+      code === 'auth/unauthorized-domain'
+        ? '도메인 인증 반영 중(최대 1분) · 잠시 후 다시 시도해 주세요'
+        : '로그인 창이 차단되었거나 취소되었어요',
+      'Google 로그인',
+      true,
+      needExternal
+    );
+  } finally {
+    btnEl.disabled = false;
+  }
+}
+
+btnEl.addEventListener('click', async () => {
+  if (activeUser) {
+    btnEl.disabled = true;
+    try {
+      stopListeners();
+      await signOut(auth);
+    } finally {
+      btnEl.disabled = false;
+    }
+  } else {
+    await doSignIn();
+  }
+});
+
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    startCloudSession(user).catch((err) => {
+      console.error(err);
+      setBar('warn', '클라우드 연결에 실패했어요 · 새로고침해 주세요', '로그아웃', false, false);
+    });
+  } else {
+    stopListeners();
+    activeUser = null;
+    setBar('', '기기 저장 중 · 로그인하면 크롬 초기화 시에도 유지', 'Google 로그인', true, window.self !== window.top);
+  }
+});
 </script>
 </body>
 </html>

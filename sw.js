@@ -1,8 +1,9 @@
-const CACHE_NAME = 'my-books-pwa-v4';
+const CACHE_NAME = 'my-books-pwa-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './firebase-applet-config.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
